@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "bash",
+        "bash": "python3 scripts/agent-guardrail.py",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

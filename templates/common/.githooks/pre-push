@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Deterministic pre-push guardrail:
+# 1. Block accidental direct pushes to main/master unless ALLOW_MAIN_PUSH=1.
+# 2. Run the repo's path-aware Tier Router against the push diff.
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+
+if [[ "${CURRENT_BRANCH}" == "main" || "${CURRENT_BRANCH}" == "master" ]]; then
+  if [[ "${ALLOW_MAIN_PUSH:-0}" != "1" ]]; then
+    echo "[pre-push] Blocked direct push from '${CURRENT_BRANCH}'." >&2
+    echo "[pre-push] Push from a feature branch, or override intentionally with: ALLOW_MAIN_PUSH=1 git push" >&2
+    exit 1
+  fi
+fi
+
+if [[ -x "${REPO_ROOT}/scripts/verify-tier.sh" ]]; then
+  BASE_REF=""
+  if git rev-parse --verify "@{upstream}" >/dev/null 2>&1; then
+    BASE_REF="@{upstream}"
+  elif git rev-parse --verify "origin/main" >/dev/null 2>&1; then
+    BASE_REF="origin/main"
+  elif git rev-parse --verify "origin/master" >/dev/null 2>&1; then
+    BASE_REF="origin/master"
+  fi
+
+  if [[ -n "${BASE_REF}" ]]; then
+    echo "[pre-push] Running scripts/verify-tier.sh --base ${BASE_REF}"
+    "${REPO_ROOT}/scripts/verify-tier.sh" --base "${BASE_REF}"
+  else
+    echo "[pre-push] No upstream ref found; running scripts/verify-tier.sh --all"
+    "${REPO_ROOT}/scripts/verify-tier.sh" --all
+  fi
+fi

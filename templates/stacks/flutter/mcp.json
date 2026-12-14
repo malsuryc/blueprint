@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "dart": {
+      "type": "stdio",
+      "command": "/home/yhc/develop/flutter/bin/dart",
+      "args": [
+        "mcp-server"
+      ]
+    }
+  }
+}

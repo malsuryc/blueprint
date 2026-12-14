@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "matlab": {
+      "type": "stdio",
+      "command": "/home/yhc/.matlab/agentic-toolkits/bin/matlab-mcp-server",
+      "args": [
+        "--matlab-root=/usr/local/MATLAB/R2026a"
+      ]
+    }
+  }
+}

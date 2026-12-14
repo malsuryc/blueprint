@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BLUEPRINT_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+COMMON_DIR="${BLUEPRINT_ROOT}/templates/common"
+STACKS_DIR="${BLUEPRINT_ROOT}/templates/stacks"
+
+STACK="minimal"
+PROJECT_NAME=""
+INSTALL_HOOKS=0
+FORCE=0
+TARGET_DIR=""
+
+usage() {
+  cat <<'EOF'
+Usage: init-agentic <target-dir> [options]
+
+Bootstrap a project with the 2-Gear agentic blueprint (AGENTS.md, CONTEXT.md,
+DIRECTION.md, path-aware Tier Router, Copilot preToolUse guardrail, pre-push hook,
+project-local verify-app skill, and stack-scoped .vscode/mcp.json).
+
+Options:
+  --stack <name>     Stack preset: minimal | web | systems | flutter | python | matlab (default: minimal)
+  --name <title>     Project display name (default: basename of target-dir)
+  --install-hooks    Run `git config core.hooksPath .githooks` if target is a git repo
+  --force            Overwrite existing files (default: keep existing files)
+  -h, --help         Show this help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --stack) STACK="${2:-}"; shift 2 ;;
+    --name) PROJECT_NAME="${2:-}"; shift 2 ;;
+    --install-hooks) INSTALL_HOOKS=1; shift ;;
+    --force) FORCE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    -*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *)
+      if [[ -z "${TARGET_DIR}" ]]; then
+        TARGET_DIR="$1"
+        shift
+      else
+        echo "Unexpected positional argument: $1" >&2
+        usage >&2
+        exit 2
+      fi
+      ;;
+  esac
+done
+
+if [[ -z "${TARGET_DIR}" ]]; then
+  echo "Error: <target-dir> is required." >&2
+  usage >&2
+  exit 2
+fi
+
+STACK_DIR="${STACKS_DIR}/${STACK}"
+if [[ ! -d "${STACK_DIR}" ]]; then
+  echo "Error: unknown stack '${STACK}'. Available stacks:" >&2
+  ls -1 "${STACKS_DIR}" >&2
+  exit 2
+fi
+
+mkdir -p "${TARGET_DIR}"
+TARGET_ABS="$(cd "${TARGET_DIR}" && pwd)"
+if [[ -z "${PROJECT_NAME}" ]]; then
+  PROJECT_NAME="$(basename "${TARGET_ABS}")"
+fi
+
+copy_template() {
+  local src="$1"
+  local rel="$2"
+  local dst="${TARGET_ABS}/${rel}"
+  mkdir -p "$(dirname "${dst}")"
+  if [[ -e "${dst}" && "${FORCE}" != "1" ]]; then
+    echo "  skip  ${rel} (already exists; pass --force to overwrite)"
+    return
+  fi
+  python3 - "${src}" "${dst}" "${PROJECT_NAME}" <<'PY'
+import pathlib, sys
+src, dst, name = sys.argv[1:4]
+content = pathlib.Path(src).read_text(encoding="utf-8").replace("{{PROJECT_NAME}}", name)
+pathlib.Path(dst).write_text(content, encoding="utf-8")
+PY
+  if [[ -x "${src}" ]]; then
+    chmod +x "${dst}"
+  fi
+  echo "  write ${rel}"
+}
+
+echo "Scaffolding '${PROJECT_NAME}' (stack: ${STACK}) into ${TARGET_ABS}"
+
+while IFS= read -r -d '' src; do
+  rel="${src#${COMMON_DIR}/}"
+  copy_template "${src}" "${rel}"
+done < <(find "${COMMON_DIR}" -type f -print0 | sort -z)
+
+copy_template "${STACK_DIR}/tiers.conf" "scripts/tiers.conf"
+copy_template "${STACK_DIR}/mcp.json" ".vscode/mcp.json"
+
+chmod +x "${TARGET_ABS}/scripts/verify-tier.sh" "${TARGET_ABS}/scripts/agent-guardrail.py" "${TARGET_ABS}/.githooks/pre-push"
+
+if [[ "${INSTALL_HOOKS}" == "1" ]]; then
+  if git -C "${TARGET_ABS}" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "${TARGET_ABS}" config core.hooksPath .githooks
+    echo "  hook  configured git core.hooksPath = .githooks"
+  else
+    echo "  warn  --install-hooks skipped (${TARGET_ABS} is not a git repository yet)"
+  fi
+fi
+
+echo ""
+echo "Done. Next steps:"
+echo "  1. Fill in CONTEXT.md, DIRECTION.md, and scripts/tiers.conf for ${PROJECT_NAME}."
+echo "  2. Test routing: (cd \"${TARGET_ABS}\" && ./scripts/verify-tier.sh --list)"
+if [[ "${INSTALL_HOOKS}" != "1" ]]; then
+  echo "  3. Optional git pre-push guardrail: git -C \"${TARGET_ABS}\" config core.hooksPath .githooks"
+fi
