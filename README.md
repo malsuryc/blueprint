@@ -2,10 +2,13 @@
 
 Reusable starter kit and mechanical guardrail layer for fast, agentic-led development (2-Gear workflow).
 
-## Philosophy: The 2-Gear Workflow
+## Philosophy: The 2-Gear Workflow (+ Optional Gear 0 Kickoff)
 
 Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`) for routine work. Keep persistent invariants in three small files (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`) and shift gears by risk:
 
+- **Gear 0 — Greenfield Kickoff (optional, one-time for complex new projects/subsystems):**
+  Separate from `init-agentic`, via the `kickoff` skill (e.g. prompt `"run 'kickoff' and read rough.md"`):
+  `Brief (rough.md)` -> `Interrogated Spec` -> `Interactive HTML Prototype (prototype/preview.html, UI projects)` -> `Distill into CONTEXT.md + DIRECTION.md + ephemeral SLICES.md` -> hand off to Gear 1/2 piece by piece (never one-shot from a spec).
 - **Gear 1 — Fast Slice (default, ~80% of work):**
   `Prompt` -> *(4-line Task Contract if multi-file)* -> `Vertical Slice` -> `./scripts/verify-tier.sh` -> `Done`.
 - **Gear 2 — Hardened Slice (~20% — cross-cutting, stateful/schema/ABI, or parallel worktrees):**
@@ -13,7 +16,7 @@ Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`
 
 ## Global vs. Project-Local Edge Tools
 
-- **Global (`~/.agents/skills/`)**: keep minimal (4 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`).
+- **Global (`~/.agents/skills/`)**: keep minimal (5 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `kickoff`).
 - **Global MCPs (`~/.config/Code/User/mcp.json`, `~/.copilot/mcp-config.json`)**: keep empty. VS Code's built-in browser handles Playwright/screenshots natively.
 - **Project-local (`.vscode/mcp.json`, `.agents/skills/verify-*/SKILL.md`)**: scope domain MCPs (MATLAB, Dart, Supabase, Linear, Figma) and verification skills strictly to the repos that need them.
 
@@ -32,12 +35,12 @@ Options:
 - `--upgrade-engine` — update **only** the 4 engine files (`scripts/verify-tier.sh`, `scripts/agent-guardrail.py`, `.github/hooks/guardrails.json`, `.githooks/pre-push`) in an existing repo without touching project docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`, `tiers.conf`, `.vscode/*`).
 - `--force` — overwrite existing template files (by default existing files are preserved).
 
-Optional PATH symlinks so you can run `init-agentic`, `audit-agentic`, and `wt-agent` anywhere:
+Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `kickoff` skill anywhere:
 
 ```bash
 ln -sfn /home/yhc/Projects/blueprint/bin/init-agentic ~/.local/bin/init-agentic
 ln -sfn /home/yhc/Projects/blueprint/bin/audit-agentic ~/.local/bin/audit-agentic
-ln -sfn /home/yhc/Projects/blueprint/bin/wt-agent ~/.local/bin/wt-agent
+ln -sfn /home/yhc/Projects/blueprint/skills/kickoff ~/.agents/skills/kickoff
 ```
 
 ## Maintenance & Hygiene
@@ -53,21 +56,11 @@ Each stack template ships a `.vscode/tasks.json` using VS Code Agents' native sc
 - `"inAgents": true` exposes tasks (such as `Verify changed tier` or `Start dev server`) in the Agents Run button.
 - `"runOptions": { "runOn": "worktreeCreated" }` automatically runs dependency setup (`npm install`, `flutter pub get`, `uv sync`) whenever you start a **New Worktree** session in VS Code Agents.
 
-## Parallel Worktree Orchestration (`wt-agent` + `tmux`)
+## Parallel Worktrees (VS Code Agents) & Deprecated `wt-agent`
 
-Run multiple isolated Copilot CLI agents on the same repository using `git worktree` + `tmux` (one session `wt-<repo>`, one window per slice, Btrfs CoW reflink cloning for `node_modules`):
+Use **VS Code Agents' native Worktree support** (paired with `.vscode/tasks.json`'s `"runOn": "worktreeCreated"` hook above) for isolated parallel slices.
 
-```bash
-wt-agent spawn fix-parser "Fix edge case in parser" --no-attach
-wt-agent spawn add-tests  "Add boundary tests for PDA" --no-attach
-wt-agent attach                 # Shift+Left/Right switches agents; Alt+Arrows switches panes
-wt-agent status                 # Overview of branches, commits ahead, dirty files, tmux state
-wt-agent review fix-parser --ai # Runs verify-tier.sh + diff stat + fresh-context blocker review
-wt-agent land fix-parser        # Verifies, merges into base, and cleans up worktree + window
-wt-agent bench-report           # Emits Markdown timing table for benchmarking
-```
-
-See [BENCHMARK.md](BENCHMARK.md) for the VS Code Chat vs. `tmux` + `wt-agent` benchmark protocol and scorecard.
+> **Deprecated / Abandoned:** `bin/wt-agent` (`tmux` + Copilot CLI worktree orchestrator) and [BENCHMARK.md](BENCHMARK.md) are **abandoned** and superseded by VS Code Agents' built-in worktree workflow. Both files (and `tests/test-wt-agent.sh`) remain in this repository for historical reference only.
 
 ## What Gets Scaffolded
 

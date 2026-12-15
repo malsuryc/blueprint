@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# DEPRECATED / ABANDONED: Superseded by VS Code Agents' native Worktree support.
+# Retained in this repository for historical reference only.
+#
 # wt-agent: Lightweight git-worktree + tmux + official GitHub Copilot CLI orchestrator.
 # Places worktrees in ../<repo>.worktrees/<slug> (matching Copilot CLI's own convention)
 # and runs one tmux session per repository (`wt-<repo>`), one window per agent slice.
@@ -16,6 +19,9 @@ tmux_cmd() {
 
 usage() {
   cat <<'EOF'
+[DEPRECATED / ABANDONED] Superseded by VS Code Agents' native Worktree workflow.
+Kept for historical reference only.
+
 Usage: wt-agent <command> [args]
 
 Commands:

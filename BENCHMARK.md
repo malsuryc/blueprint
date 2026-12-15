@@ -1,5 +1,7 @@
 # Direction 2 Benchmark Protocol — VS Code Chat vs. `tmux` + `wt-agent`
 
+> **Status: Deprecated / Abandoned.** `wt-agent` has been retired in favor of VS Code Agents' native Worktree support. This document is kept for historical reference only.
+
 Measure whether parallel worktrees + Copilot CLI actually beat your lean VS Code Copilot Chat setup on real work.
 
 ## Setup (One Batch = 3 Independent Real Tasks)

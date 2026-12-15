@@ -4,6 +4,7 @@ Read [CONTEXT.md](CONTEXT.md) for ubiquitous domain terminology and [DIRECTION.m
 
 ## Workflow (2-Gear Model)
 
+- **Gear 0 — Greenfield Kickoff (complex new projects/subsystems only):** run the `kickoff` skill first (interrogated brief -> interactive prototype for UI -> distilled `CONTEXT.md`, `DIRECTION.md`, and ephemeral `SLICES.md`); never one-shot from a spec.
 - **Gear 1 — Fast Slice (default):** for single-slice features, fixes, or prototypes, implement directly and run `./scripts/verify-tier.sh`.
 - **Gear 2 — Hardened Slice (multi-file, stateful, ABI/schema, or parallel worktrees):**
   1. State a **4-line Task Contract** before editing:

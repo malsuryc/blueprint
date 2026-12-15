@@ -50,7 +50,7 @@ echo "   OK: --upgrade-engine refreshed engine files while preserving AGENTS.md 
 
 echo "2. Testing verify-tier.sh path routing..."
 web_dir="${TMP}/proj-web"
-out_docs="$("${web_dir}/scripts/verify-tier.sh" --dry-run --files "README.md,AGENTS.md")"
+out_docs="$("${web_dir}/scripts/verify-tier.sh" --dry-run --files "README.md,AGENTS.md,SLICES.md,prototype/preview.html")"
 echo "${out_docs}" | grep -q "Docs/meta-only change"
 
 out_core="$("${web_dir}/scripts/verify-tier.sh" --dry-run --files "src/core/parser.ts")"
@@ -117,5 +117,14 @@ PY
 echo "4. Testing audit-agentic CLI..."
 "${ROOT}/bin/audit-agentic" --days 7 >/dev/null
 echo "   OK: audit-agentic runs cleanly."
+
+echo "5. Testing kickoff skill and AGENTS.md line budget..."
+test -f "${ROOT}/skills/kickoff/SKILL.md"
+grep -q "^name: kickoff$" "${ROOT}/skills/kickoff/SKILL.md"
+grep -q "prototype/preview.html" "${ROOT}/skills/kickoff/SKILL.md"
+grep -q "SLICES.md" "${ROOT}/skills/kickoff/SKILL.md"
+agents_lines="$(wc -l < "${ROOT}/templates/common/AGENTS.md")"
+test "${agents_lines}" -lt 50
+echo "   OK: kickoff skill valid and AGENTS.md is ${agents_lines} lines (< 50)."
 
 echo "ALL BLUEPRINT TESTS PASSED."
