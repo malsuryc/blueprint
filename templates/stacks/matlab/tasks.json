@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Verify changed tier",
+      "type": "shell",
+      "command": "./scripts/verify-tier.sh",
+      "inAgents": true
+    }
+  ]
+}

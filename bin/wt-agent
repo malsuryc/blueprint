@@ -1,0 +1,608 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# wt-agent: Lightweight git-worktree + tmux + official GitHub Copilot CLI orchestrator.
+# Places worktrees in ../<repo>.worktrees/<slug> (matching Copilot CLI's own convention)
+# and runs one tmux session per repository (`wt-<repo>`), one window per agent slice.
+
+TMUX_ARGS=()
+if [[ -n "${WT_TMUX_SOCKET:-}" ]]; then
+  TMUX_ARGS=(-L "${WT_TMUX_SOCKET}")
+fi
+
+tmux_cmd() {
+  tmux "${TMUX_ARGS[@]}" "$@"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: wt-agent <command> [args]
+
+Commands:
+  spawn <slug> [prompt] [opts]   Create isolated git worktree + tmux window + launch copilot
+      --base <ref>               Base git ref (default: current branch / HEAD)
+      --model <model>            Pass --model to copilot CLI
+      --mode <mode>              Copilot mode: interactive | plan | autopilot (default: interactive)
+      --sandbox                  Pass --sandbox (OS-level bwrap sandbox) to copilot CLI
+      --no-deps                  Skip Btrfs CoW reflink copy of node_modules
+      --no-attach                Do not attach/switch to tmux after spawning
+      --cmd <command>            Run a custom command instead of copilot (useful for testing)
+
+  attach [slug]                  Attach to repo's tmux session (optionally focusing <slug>)
+  status                         Table of active worktrees, commits, dirty files, tmux state, elapsed time
+  verify <slug>                  Run scripts/verify-tier.sh --base <base> inside <slug>'s worktree
+  review <slug> [--ai]           Run verify + show diff stat (with --ai: fresh-context blocker-only review)
+  land <slug> [opts]             Verify clean tree + Tier Router, then merge or open PR
+      --merge                    Merge agent/<slug> into base branch (default)
+      --ff                       Fast-forward base branch only (fails if diverged)
+      --pr                       Push branch and open PR via `gh pr create`
+      --keep                     Keep worktree and tmux window after landing
+      --no-verify                Skip scripts/verify-tier.sh before landing
+
+  clean <slug> [opts]            Kill tmux window and remove worktree
+      --delete-branch            Also delete agent/<slug> branch
+      --force                    Remove even if worktree has uncommitted changes
+
+  bench-report                   Emit a Markdown benchmark table from recorded worktree runs
+EOF
+}
+
+require_git_repo() {
+  if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+    echo "[wt-agent] Not inside a git repository." >&2
+    exit 1
+  fi
+  # Always resolve the primary repository checkout even if invoked from inside a worktree.
+  local common_dir
+  common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+  REPO_ROOT="$(cd "${common_dir}/.." && pwd)"
+  REPO_NAME="$(basename "${REPO_ROOT}")"
+  WT_BASE="$(dirname "${REPO_ROOT}")/${REPO_NAME}.worktrees"
+  META_DIR="${WT_BASE}/.meta"
+  SESSION_NAME="wt-$(echo "${REPO_NAME}" | tr -cs 'A-Za-z0-9_-' '-' | sed 's/^-//;s/-$//')"
+}
+
+validate_slug() {
+  local slug="$1"
+  if [[ -z "${slug}" || ! "${slug}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+    echo "[wt-agent] Invalid slug '${slug}'. Use letters, digits, '.', '_', or '-'." >&2
+    exit 2
+  fi
+}
+
+meta_get() {
+  local slug="$1"
+  local key="$2"
+  local meta_file="${META_DIR}/${slug}/meta.json"
+  if [[ ! -f "${meta_file}" ]]; then
+    return 0
+  fi
+  python3 - "${meta_file}" "${key}" <<'PY'
+import json, sys
+data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+val = data.get(sys.argv[2], "")
+print("" if val is None else val)
+PY
+}
+
+cmd_spawn() {
+  if [[ $# -lt 1 ]]; then
+    echo "[wt-agent] spawn requires <slug>." >&2
+    exit 2
+  fi
+  local slug="$1"; shift
+  validate_slug "${slug}"
+
+  local prompt=""
+  if [[ $# -gt 0 && "$1" != --* ]]; then
+    prompt="$1"; shift
+  fi
+
+  local base_ref=""
+  local model=""
+  local mode="interactive"
+  local use_sandbox=0
+  local copy_deps=1
+  local auto_attach=1
+  local custom_cmd=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --base) base_ref="${2:-}"; shift 2 ;;
+      --model) model="${2:-}"; shift 2 ;;
+      --mode) mode="${2:-}"; shift 2 ;;
+      --sandbox) use_sandbox=1; shift ;;
+      --no-deps) copy_deps=0; shift ;;
+      --no-attach) auto_attach=0; shift ;;
+      --cmd) custom_cmd="${2:-}"; shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "[wt-agent] Unknown spawn option: $1" >&2; exit 2 ;;
+    esac
+  done
+
+  require_git_repo
+  if [[ -z "${base_ref}" ]]; then
+    base_ref="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD)"
+    if [[ "${base_ref}" == "HEAD" ]]; then
+      base_ref="$(git -C "${REPO_ROOT}" rev-parse --short HEAD)"
+    fi
+  fi
+
+  local branch="agent/${slug}"
+  local wt_dir="${WT_BASE}/${slug}"
+  local slug_meta="${META_DIR}/${slug}"
+  local usage_file="${slug_meta}/usage.json"
+
+  if [[ -d "${wt_dir}" ]]; then
+    echo "[wt-agent] Worktree already exists: ${wt_dir}" >&2
+    exit 1
+  fi
+
+  mkdir -p "${WT_BASE}" "${slug_meta}"
+
+  echo "[wt-agent] Creating worktree ${wt_dir} (branch ${branch} from ${base_ref})..."
+  if git -C "${REPO_ROOT}" show-ref --verify --quiet "refs/heads/${branch}"; then
+    git -C "${REPO_ROOT}" worktree add "${wt_dir}" "${branch}"
+  else
+    git -C "${REPO_ROOT}" worktree add -b "${branch}" "${wt_dir}" "${base_ref}"
+  fi
+
+  # Copy-on-write reflink copy of node_modules on Btrfs/XFS (instant, isolated, zero extra disk).
+  if [[ "${copy_deps}" == "1" && -d "${REPO_ROOT}/node_modules" && ! -e "${wt_dir}/node_modules" ]]; then
+    echo "[wt-agent] Reflink-cloning node_modules into worktree..."
+    if cp --reflink=auto -a "${REPO_ROOT}/node_modules" "${wt_dir}/node_modules" 2>/dev/null; then
+      echo "[wt-agent] node_modules ready."
+    else
+      echo "[wt-agent] Warning: node_modules clone failed; run npm ci inside worktree if needed." >&2
+    fi
+  fi
+
+  # Record metadata for status & benchmarking.
+  python3 - "${slug_meta}/meta.json" "${slug}" "${branch}" "${base_ref}" "${wt_dir}" "${model}" "${mode}" "${use_sandbox}" "${prompt}" "${usage_file}" <<'PY'
+import json, pathlib, sys, time
+out, slug, branch, base_ref, wt_dir, model, mode, sandbox, prompt, usage_file = sys.argv[1:11]
+data = {
+    "slug": slug,
+    "branch": branch,
+    "base_ref": base_ref,
+    "worktree": wt_dir,
+    "model": model or "default",
+    "mode": mode,
+    "sandbox": sandbox == "1",
+    "prompt": prompt,
+    "usage_file": usage_file,
+    "started_epoch": int(time.time()),
+    "started_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "landed_epoch": None,
+}
+pathlib.Path(out).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+
+  # Build launch script so quoting/multiline prompts stay rock-solid across tmux.
+  local launch_script="${slug_meta}/launch.sh"
+  python3 - "${launch_script}" "${wt_dir}" "${REPO_NAME}" "${slug}" "${model}" "${mode}" "${use_sandbox}" "${prompt}" "${usage_file}" "${custom_cmd}" <<'PY'
+import pathlib, shlex, sys
+
+out, wt_dir, repo_name, slug, model, mode, sandbox, prompt, usage_file, custom_cmd = sys.argv[1:11]
+
+if custom_cmd:
+    cmd_line = custom_cmd
+else:
+    argv = ["copilot", "-n", f"{repo_name}:{slug}", "--usage-output-file", usage_file]
+    if model:
+        argv += ["--model", model]
+    if mode and mode != "interactive":
+        argv += ["--mode", mode]
+    if sandbox == "1":
+        argv += ["--sandbox"]
+    if prompt:
+        argv += ["-i", prompt]
+    cmd_line = " ".join(shlex.quote(a) for a in argv)
+
+script = f"""#!/usr/bin/env bash
+cd {shlex.quote(wt_dir)}
+echo "[wt-agent] Worktree: {wt_dir} (branch agent/{slug})"
+echo "[wt-agent] Launching: {cmd_line}"
+echo ""
+{cmd_line}
+rc=$?
+echo ""
+echo "[wt-agent] Process exited with status $rc. Shell kept open for inspection."
+exec "${{SHELL:-/bin/bash}}"
+"""
+p = pathlib.Path(out)
+p.write_text(script, encoding="utf-8")
+p.chmod(0o755)
+PY
+
+  # Create or extend repo tmux session.
+  if ! tmux_cmd has-session -t "${SESSION_NAME}" 2>/dev/null; then
+    tmux_cmd new-session -d -s "${SESSION_NAME}" -n "${slug}" -c "${wt_dir}" "${launch_script}"
+  else
+    if tmux_cmd list-windows -t "${SESSION_NAME}" -F '#{window_name}' | grep -Fxq "${slug}"; then
+      tmux_cmd kill-window -t "${SESSION_NAME}:${slug}"
+    fi
+    tmux_cmd new-window -d -t "${SESSION_NAME}" -n "${slug}" -c "${wt_dir}" "${launch_script}"
+  fi
+
+  # Right pane (35% width): dedicated verification / shell pane in the same worktree.
+  tmux_cmd split-window -h -p 35 -t "${SESSION_NAME}:${slug}" -c "${wt_dir}"
+  tmux_cmd select-pane -t "${SESSION_NAME}:${slug}.1" 2>/dev/null || tmux_cmd select-pane -t "${SESSION_NAME}:${slug}.0"
+
+  echo "[wt-agent] Spawned '${slug}' in tmux session '${SESSION_NAME}' (window '${slug}')."
+
+  if [[ "${auto_attach}" == "1" && -t 0 && -t 1 ]]; then
+    cmd_attach "${slug}"
+  fi
+}
+
+cmd_attach() {
+  require_git_repo
+  local slug="${1:-}"
+  if ! tmux_cmd has-session -t "${SESSION_NAME}" 2>/dev/null; then
+    echo "[wt-agent] No active tmux session '${SESSION_NAME}'." >&2
+    exit 1
+  fi
+  if [[ -n "${slug}" ]]; then
+    tmux_cmd select-window -t "${SESSION_NAME}:${slug}"
+  fi
+  if [[ -n "${TMUX:-}" && -z "${WT_TMUX_SOCKET:-}" ]]; then
+    tmux_cmd switch-client -t "${SESSION_NAME}"
+  else
+    tmux_cmd attach-session -t "${SESSION_NAME}"
+  fi
+}
+
+cmd_status() {
+  require_git_repo
+  python3 - "${REPO_ROOT}" "${WT_BASE}" "${META_DIR}" "${SESSION_NAME}" "${WT_TMUX_SOCKET:-}" <<'PY'
+import json, pathlib, subprocess, sys, time
+
+repo_root, wt_base, meta_dir, session, tmux_sock = sys.argv[1:6]
+wt_base_p = pathlib.Path(wt_base)
+meta_p = pathlib.Path(meta_dir)
+
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+tmux_prefix = ["tmux"] + (["-L", tmux_sock] if tmux_sock else [])
+tmux_windows = {}
+res = run(tmux_prefix + ["list-windows", "-t", session, "-F", "#{window_name}\t#{pane_current_command}\t#{window_activity_flag}"])
+if res.returncode == 0:
+    for ln in res.stdout.splitlines():
+        parts = ln.split("\t")
+        if len(parts) >= 2:
+            tmux_windows[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "0")
+
+# Collect registered worktrees under wt_base
+rows = []
+wt_list = run(["git", "-C", repo_root, "worktree", "list", "--porcelain"])
+cur = {}
+entries = []
+for ln in wt_list.stdout.splitlines() + [""]:
+    if not ln.strip():
+        if cur:
+            entries.append(cur)
+            cur = {}
+        continue
+    k, _, v = ln.partition(" ")
+    cur[k] = v
+
+for e in entries:
+    path = e.get("worktree", "")
+    if not path.startswith(str(wt_base_p) + "/"):
+        continue
+    slug = pathlib.Path(path).name
+    branch = e.get("branch", "").replace("refs/heads/", "") or "(detached)"
+    meta_file = meta_p / slug / "meta.json"
+    meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.is_file() else {}
+    base_ref = meta.get("base_ref") or "main"
+
+    ahead = run(["git", "-C", path, "rev-list", "--count", f"{base_ref}..HEAD"])
+    ahead_s = ahead.stdout.strip() if ahead.returncode == 0 else "?"
+    dirty = run(["git", "-C", path, "status", "--porcelain"])
+    dirty_n = len([x for x in dirty.stdout.splitlines() if x.strip()])
+
+    started = meta.get("started_epoch")
+    if started:
+        mins = max(0, int((time.time() - started) // 60))
+        elapsed = f"{mins}m"
+    else:
+        elapsed = "-"
+
+    if slug in tmux_windows:
+        cmd_name, act = tmux_windows[slug]
+        state = f"{cmd_name}{'*' if act == '1' else ''}"
+    else:
+        state = "no-tmux"
+
+    rows.append((slug, branch, ahead_s, str(dirty_n), state, elapsed))
+
+if not rows:
+    print(f"[wt-agent] No active worktrees under {wt_base}")
+    sys.exit(0)
+
+header = ("SLUG", "BRANCH", "AHEAD", "DIRTY", "TMUX", "AGE")
+widths = [max(len(header[i]), max(len(r[i]) for r in rows)) for i in range(len(header))]
+fmt = "  ".join(f"{{:<{w}}}" for w in widths)
+print(fmt.format(*header))
+print(fmt.format(*("-" * w for w in widths)))
+for r in rows:
+    print(fmt.format(*r))
+PY
+}
+
+cmd_verify() {
+  if [[ $# -lt 1 ]]; then
+    echo "[wt-agent] verify requires <slug>." >&2
+    exit 2
+  fi
+  local slug="$1"
+  validate_slug "${slug}"
+  require_git_repo
+
+  local wt_dir="${WT_BASE}/${slug}"
+  if [[ ! -d "${wt_dir}" ]]; then
+    echo "[wt-agent] Worktree not found: ${wt_dir}" >&2
+    exit 1
+  fi
+  local base_ref
+  base_ref="$(meta_get "${slug}" "base_ref")"
+
+  if [[ -x "${wt_dir}/scripts/verify-tier.sh" ]]; then
+    if [[ -n "${base_ref}" ]]; then
+      (cd "${wt_dir}" && ./scripts/verify-tier.sh --base "${base_ref}")
+    else
+      (cd "${wt_dir}" && ./scripts/verify-tier.sh)
+    fi
+  else
+    echo "[wt-agent] No executable scripts/verify-tier.sh in ${wt_dir}." >&2
+    exit 1
+  fi
+}
+
+cmd_review() {
+  if [[ $# -lt 1 ]]; then
+    echo "[wt-agent] review requires <slug>." >&2
+    exit 2
+  fi
+  local slug="$1"; shift
+  validate_slug "${slug}"
+  local run_ai=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --ai) run_ai=1; shift ;;
+      *) echo "[wt-agent] Unknown review option: $1" >&2; exit 2 ;;
+    esac
+  done
+
+  require_git_repo
+  local wt_dir="${WT_BASE}/${slug}"
+  if [[ ! -d "${wt_dir}" ]]; then
+    echo "[wt-agent] Worktree not found: ${wt_dir}" >&2
+    exit 1
+  fi
+  local base_ref
+  base_ref="$(meta_get "${slug}" "base_ref")"
+  base_ref="${base_ref:-main}"
+
+  echo "=== Diff Summary (${base_ref}...HEAD + working tree) ==="
+  git -C "${wt_dir}" status --short
+  git -C "${wt_dir}" diff --stat "${base_ref}"
+
+  if [[ -x "${wt_dir}/scripts/verify-tier.sh" ]]; then
+    echo ""
+    echo "=== Mechanical Verification ==="
+    (cd "${wt_dir}" && ./scripts/verify-tier.sh --base "${base_ref}")
+  fi
+
+  if [[ "${run_ai}" == "1" ]]; then
+    echo ""
+    echo "=== Fresh-Context Blocker-Only Review (copilot -p) ==="
+    local task_prompt
+    task_prompt="$(meta_get "${slug}" "prompt")"
+    (
+      cd "${wt_dir}"
+      copilot --trust-folder -p "Review git diff against ${base_ref} along two axes: Standards (AGENTS.md / DIRECTION.md / CONTEXT.md) and Spec (task: ${task_prompt:-see commit messages}). Report BLOCKERS ONLY in Verdict / Blockers / Follow-ups format."
+    )
+  fi
+}
+
+cmd_land() {
+  if [[ $# -lt 1 ]]; then
+    echo "[wt-agent] land requires <slug>." >&2
+    exit 2
+  fi
+  local slug="$1"; shift
+  validate_slug "${slug}"
+
+  local mode="merge"
+  local keep=0
+  local skip_verify=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --merge) mode="merge"; shift ;;
+      --ff) mode="ff"; shift ;;
+      --pr) mode="pr"; shift ;;
+      --keep) keep=1; shift ;;
+      --no-verify) skip_verify=1; shift ;;
+      *) echo "[wt-agent] Unknown land option: $1" >&2; exit 2 ;;
+    esac
+  done
+
+  require_git_repo
+  local wt_dir="${WT_BASE}/${slug}"
+  if [[ ! -d "${wt_dir}" ]]; then
+    echo "[wt-agent] Worktree not found: ${wt_dir}" >&2
+    exit 1
+  fi
+
+  local branch base_ref
+  branch="$(meta_get "${slug}" "branch")"
+  branch="${branch:-agent/${slug}}"
+  base_ref="$(meta_get "${slug}" "base_ref")"
+  base_ref="${base_ref:-main}"
+
+  # Require clean worktree before landing.
+  if [[ -n "$(git -C "${wt_dir}" status --porcelain)" ]]; then
+    echo "[wt-agent] Worktree '${slug}' has uncommitted changes. Commit or stash them first." >&2
+    git -C "${wt_dir}" status --short >&2
+    exit 1
+  fi
+
+  if [[ "${skip_verify}" != "1" && -x "${wt_dir}/scripts/verify-tier.sh" ]]; then
+    echo "[wt-agent] Running mechanical verification before landing..."
+    (cd "${wt_dir}" && ./scripts/verify-tier.sh --base "${base_ref}")
+  fi
+
+  case "${mode}" in
+    pr)
+      git -C "${wt_dir}" push -u origin "${branch}"
+      (cd "${wt_dir}" && gh pr create --base "${base_ref}" --fill)
+      ;;
+    ff)
+      git -C "${REPO_ROOT}" checkout "${base_ref}"
+      git -C "${REPO_ROOT}" merge --ff-only "${branch}"
+      ;;
+    merge)
+      git -C "${REPO_ROOT}" checkout "${base_ref}"
+      git -C "${REPO_ROOT}" merge --no-edit "${branch}"
+      ;;
+  esac
+
+  # Stamp landing time for benchmark reporting.
+  local meta_file="${META_DIR}/${slug}/meta.json"
+  if [[ -f "${meta_file}" ]]; then
+    python3 - "${meta_file}" "${mode}" <<'PY'
+import json, pathlib, sys, time
+p = pathlib.Path(sys.argv[1])
+data = json.loads(p.read_text(encoding="utf-8"))
+data["landed_epoch"] = int(time.time())
+data["landed_mode"] = sys.argv[2]
+p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+  fi
+
+  echo "[wt-agent] Landed '${slug}' via ${mode}."
+
+  if [[ "${keep}" != "1" ]]; then
+    if [[ "${mode}" == "pr" ]]; then
+      cmd_clean "${slug}"
+    else
+      cmd_clean "${slug}" --delete-branch
+    fi
+  fi
+}
+
+cmd_clean() {
+  if [[ $# -lt 1 ]]; then
+    echo "[wt-agent] clean requires <slug>." >&2
+    exit 2
+  fi
+  local slug="$1"; shift
+  validate_slug "${slug}"
+
+  local delete_branch=0
+  local force=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --delete-branch) delete_branch=1; shift ;;
+      --force) force=1; shift ;;
+      *) echo "[wt-agent] Unknown clean option: $1" >&2; exit 2 ;;
+    esac
+  done
+
+  require_git_repo
+  local wt_dir="${WT_BASE}/${slug}"
+  local branch
+  branch="$(meta_get "${slug}" "branch")"
+  branch="${branch:-agent/${slug}}"
+
+  if [[ -d "${wt_dir}" && "${force}" != "1" ]]; then
+    if [[ -n "$(git -C "${wt_dir}" status --porcelain)" ]]; then
+      echo "[wt-agent] Refusing to remove dirty worktree '${slug}'. Pass --force to override." >&2
+      exit 1
+    fi
+  fi
+
+  if tmux_cmd has-session -t "${SESSION_NAME}" 2>/dev/null; then
+    if tmux_cmd list-windows -t "${SESSION_NAME}" -F '#{window_name}' | grep -Fxq "${slug}"; then
+      tmux_cmd kill-window -t "${SESSION_NAME}:${slug}"
+    fi
+  fi
+
+  if [[ -d "${wt_dir}" ]]; then
+    if [[ "${force}" == "1" ]]; then
+      git -C "${REPO_ROOT}" worktree remove --force "${wt_dir}"
+    else
+      git -C "${REPO_ROOT}" worktree remove "${wt_dir}"
+    fi
+  fi
+  git -C "${REPO_ROOT}" worktree prune
+
+  if [[ "${delete_branch}" == "1" ]]; then
+    if git -C "${REPO_ROOT}" show-ref --verify --quiet "refs/heads/${branch}"; then
+      if [[ "${force}" == "1" ]]; then
+        git -C "${REPO_ROOT}" branch -D "${branch}"
+      else
+        git -C "${REPO_ROOT}" branch -d "${branch}"
+      fi
+    fi
+  fi
+
+  echo "[wt-agent] Cleaned worktree '${slug}'."
+}
+
+cmd_bench_report() {
+  require_git_repo
+  python3 - "${META_DIR}" <<'PY'
+import json, pathlib, sys, time
+
+meta_dir = pathlib.Path(sys.argv[1])
+if not meta_dir.is_dir():
+    print("[wt-agent] No benchmark metadata found yet.")
+    sys.exit(0)
+
+metas = sorted(meta_dir.glob("*/meta.json"))
+if not metas:
+    print("[wt-agent] No benchmark metadata found yet.")
+    sys.exit(0)
+
+print("| Slug | Model | Mode | Sandbox | Duration | Landed | Prompt |")
+print("| --- | --- | --- | --- | ---: | --- | --- |")
+for mf in metas:
+    d = json.loads(mf.read_text(encoding="utf-8"))
+    start = d.get("started_epoch")
+    end = d.get("landed_epoch")
+    if start and end:
+        dur = f"{max(0, end - start) // 60}m {(max(0, end - start) % 60):02d}s"
+    elif start:
+        dur = f"{max(0, int(time.time()) - start) // 60}m (active)"
+    else:
+        dur = "-"
+    landed = d.get("landed_mode") or "open"
+    prompt = (d.get("prompt") or "").replace("|", "\\|")
+    if len(prompt) > 48:
+        prompt = prompt[:45] + "..."
+    print(f"| {d.get('slug')} | {d.get('model')} | {d.get('mode')} | {d.get('sandbox')} | {dur} | {landed} | {prompt} |")
+PY
+}
+
+if [[ $# -lt 1 ]]; then
+  usage >&2
+  exit 2
+fi
+
+SUBCMD="$1"; shift
+case "${SUBCMD}" in
+  spawn) cmd_spawn "$@" ;;
+  attach) cmd_attach "$@" ;;
+  status) cmd_status "$@" ;;
+  verify) cmd_verify "$@" ;;
+  review) cmd_review "$@" ;;
+  land) cmd_land "$@" ;;
+  clean) cmd_clean "$@" ;;
+  bench-report) cmd_bench_report "$@" ;;
+  -h|--help) usage ;;
+  *) echo "[wt-agent] Unknown command: ${SUBCMD}" >&2; usage >&2; exit 2 ;;
+esac

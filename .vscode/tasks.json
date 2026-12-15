@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run blueprint self-tests",
+      "type": "shell",
+      "command": "./tests/test-blueprint.sh && ./tests/test-wt-agent.sh",
+      "inAgents": true
+    },
+    {
+      "label": "Audit agentic usage (30d)",
+      "type": "shell",
+      "command": "./bin/audit-agentic --days 30",
+      "inAgents": true
+    }
+  ]
+}

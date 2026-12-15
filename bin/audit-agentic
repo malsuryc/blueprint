@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Audit local Copilot agent sessions, global skills, and global MCP hygiene.
+
+Scans ~/.copilot/session-state/*/events.jsonl over the last N days and flags:
+  - Global skills in ~/.agents/skills/ with 0 invocations (prune candidates)
+  - Any leaked servers in global VS Code / Copilot MCP configs
+  - Top tools, MCP tools, and project/global skills actually used
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import time
+from collections import Counter
+
+
+def audit_global_mcps(home: pathlib.Path) -> list[tuple[str, list[str]]]:
+    findings: list[tuple[str, list[str]]] = []
+    checks = [
+        (home / ".config/Code/User/mcp.json", "servers"),
+        (home / ".copilot/mcp-config.json", "mcpServers"),
+    ]
+    for path, key in checks:
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            findings.append((str(path), ["<invalid-json>"]))
+            continue
+        servers = list((data.get(key) or {}).keys())
+        findings.append((str(path), servers))
+    return findings
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit local agentic setup hygiene and session usage.")
+    parser.add_argument("--days", type=int, default=30, help="Lookback window in days (default: 30)")
+    parser.add_argument("--top", type=int, default=15, help="Number of top tools to display (default: 15)")
+    args = parser.parse_args()
+
+    home = pathlib.Path.home()
+    cutoff = time.time() - args.days * 86400
+    session_root = home / ".copilot/session-state"
+
+    tools: Counter[str] = Counter()
+    failures: Counter[str] = Counter()
+    skills: Counter[str] = Counter()
+    sessions_scanned = 0
+
+    if session_root.is_dir():
+        for events_file in session_root.glob("*/events.jsonl"):
+            try:
+                if events_file.stat().st_mtime < cutoff:
+                    continue
+                sessions_scanned += 1
+                for line in events_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if not line:
+                        continue
+                    ev = json.loads(line)
+                    ev_type = ev.get("type", "")
+                    data = ev.get("data") or {}
+                    if ev_type == "tool.execution_start":
+                        name = data.get("toolName") or data.get("name") or ""
+                        if not name:
+                            continue
+                        tools[name] += 1
+                        if name == "skill":
+                            raw_args = data.get("arguments") or {}
+                            if isinstance(raw_args, str):
+                                try:
+                                    raw_args = json.loads(raw_args)
+                                except json.JSONDecodeError:
+                                    raw_args = {}
+                            if isinstance(raw_args, dict):
+                                sk = raw_args.get("skill") or raw_args.get("uri") or ""
+                                if sk:
+                                    skills[str(sk)] += 1
+                    elif ev_type == "tool.execution_complete":
+                        if data.get("success") is False:
+                            name = data.get("toolName") or data.get("name") or "unknown"
+                            failures[name] += 1
+            except Exception:
+                continue
+
+    global_skills_dir = home / ".agents/skills"
+    global_skills = (
+        sorted(p.name for p in global_skills_dir.iterdir() if not p.name.startswith("."))
+        if global_skills_dir.is_dir()
+        else []
+    )
+    unused_global = [s for s in global_skills if skills.get(s, 0) == 0]
+
+    print(f"# Agentic Hygiene Audit (last {args.days} days)")
+    print(f"Sessions scanned: {sessions_scanned}")
+    print("")
+
+    print("## 1. Global MCP Hygiene (target: 0 global servers)")
+    for path_str, servers in audit_global_mcps(home):
+        status = "CLEAN" if not servers else f"WARN ({len(servers)} leaked: {', '.join(servers)})"
+        print(f"  {path_str}: {status}")
+    print("")
+
+    print(f"## 2. Global Skills (~/.agents/skills: {len(global_skills)} installed, target <= 6)")
+    for s in global_skills:
+        print(f"  {s:28s} {skills.get(s, 0):4d} call(s)")
+    if unused_global:
+        print(f"  Prune candidates (0 calls in {args.days}d): {', '.join(unused_global)}")
+    else:
+        print("  All installed global skills were used in this window.")
+    print("")
+
+    print("## 3. All Skills Invoked (global + project-local + built-in)")
+    if skills:
+        for name, cnt in skills.most_common(25):
+            print(f"  {name:40s} {cnt:5d}")
+    else:
+        print("  (none)")
+    print("")
+
+    print(f"## 4. Top {args.top} Tools")
+    for name, cnt in tools.most_common(args.top):
+        fail_n = failures.get(name, 0)
+        suffix = f" (failures={fail_n})" if fail_n else ""
+        print(f"  {name:40s} {cnt:5d}{suffix}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

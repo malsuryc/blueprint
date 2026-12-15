@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Install dependencies",
+      "type": "shell",
+      "command": "npm install",
+      "inAgents": true,
+      "runOptions": {
+        "runOn": "worktreeCreated"
+      }
+    },
+    {
+      "label": "Verify changed tier",
+      "type": "shell",
+      "command": "./scripts/verify-tier.sh",
+      "inAgents": true
+    },
+    {
+      "label": "Full check",
+      "type": "shell",
+      "command": "npm run check",
+      "inAgents": true
+    }
+  ]
+}

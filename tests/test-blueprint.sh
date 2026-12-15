@@ -5,8 +5,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 
-echo "1. Testing init-agentic across all stacks..."
-for stack in minimal web systems flutter python matlab; do
+echo "1. Testing init-agentic across all discovered stacks..."
+stack_count=0
+for stack_path in "${ROOT}/templates/stacks"/*; do
+  [ -d "${stack_path}" ] || continue
+  stack="$(basename "${stack_path}")"
+  stack_count=$((stack_count + 1))
   dir="${TMP}/proj-${stack}"
   git init -q "${dir}"
   "${ROOT}/bin/init-agentic" "${dir}" --stack "${stack}" --name "Demo ${stack}" --install-hooks >/dev/null
@@ -17,12 +21,32 @@ for stack in minimal web systems flutter python matlab; do
   test -x "${dir}/scripts/agent-guardrail.py"
   test -x "${dir}/.githooks/pre-push"
   python3 -m json.tool "${dir}/.vscode/mcp.json" >/dev/null
+  python3 -m json.tool "${dir}/.vscode/tasks.json" >/dev/null
   python3 -m json.tool "${dir}/.github/hooks/guardrails.json" >/dev/null
+  python3 - "${dir}/.vscode/tasks.json" <<'PY'
+import json, sys
+data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+tasks = data.get("tasks", [])
+assert tasks and any(t.get("inAgents") is True for t in tasks), "Expected at least one inAgents: true task"
+PY
   grep -q "Demo ${stack}" "${dir}/AGENTS.md"
   test "$(git -C "${dir}" config core.hooksPath)" = ".githooks"
   "${dir}/scripts/verify-tier.sh" --list >/dev/null
 done
-echo "   OK: all 6 stacks scaffold cleanly with valid JSON and git hooks."
+test "${stack_count}" -ge 6
+echo "   OK: all ${stack_count} discovered stacks scaffold cleanly with valid JSON, Agents tasks, and git hooks."
+
+echo "1b. Testing init-agentic --upgrade-engine preserves project docs..."
+upg_dir="${TMP}/proj-web"
+echo "# CUSTOM PROJECT RULE" >> "${upg_dir}/AGENTS.md"
+echo "# CUSTOM TIER COMMENT" >> "${upg_dir}/scripts/tiers.conf"
+echo "# stale engine" > "${upg_dir}/scripts/verify-tier.sh"
+"${ROOT}/bin/init-agentic" "${upg_dir}" --upgrade-engine >/dev/null
+grep -q "CUSTOM PROJECT RULE" "${upg_dir}/AGENTS.md"
+grep -q "CUSTOM TIER COMMENT" "${upg_dir}/scripts/tiers.conf"
+grep -q "Path-aware Verification Tier Router" "${upg_dir}/scripts/verify-tier.sh"
+test -x "${upg_dir}/scripts/verify-tier.sh"
+echo "   OK: --upgrade-engine refreshed engine files while preserving AGENTS.md and tiers.conf."
 
 echo "2. Testing verify-tier.sh path routing..."
 web_dir="${TMP}/proj-web"
@@ -89,5 +113,9 @@ for cmd in [
 
 print("   OK: guardrail deny/allow cases verified.")
 PY
+
+echo "4. Testing audit-agentic CLI..."
+"${ROOT}/bin/audit-agentic" --days 7 >/dev/null
+echo "   OK: audit-agentic runs cleanly."
 
 echo "ALL BLUEPRINT TESTS PASSED."

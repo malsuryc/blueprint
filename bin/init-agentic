@@ -9,7 +9,15 @@ STACK="minimal"
 PROJECT_NAME=""
 INSTALL_HOOKS=0
 FORCE=0
+UPGRADE_ENGINE=0
 TARGET_DIR=""
+
+ENGINE_FILES=(
+  "scripts/verify-tier.sh"
+  "scripts/agent-guardrail.py"
+  ".github/hooks/guardrails.json"
+  ".githooks/pre-push"
+)
 
 usage() {
   cat <<'EOF'
@@ -17,12 +25,14 @@ Usage: init-agentic <target-dir> [options]
 
 Bootstrap a project with the 2-Gear agentic blueprint (AGENTS.md, CONTEXT.md,
 DIRECTION.md, path-aware Tier Router, Copilot preToolUse guardrail, pre-push hook,
-project-local verify-app skill, and stack-scoped .vscode/mcp.json).
+project-local verify-app skill, and stack-scoped .vscode/mcp.json + tasks.json).
 
 Options:
-  --stack <name>     Stack preset: minimal | web | systems | flutter | python | matlab (default: minimal)
+  --stack <name>     Stack preset under templates/stacks/ (default: minimal)
   --name <title>     Project display name (default: basename of target-dir)
   --install-hooks    Run `git config core.hooksPath .githooks` if target is a git repo
+  --upgrade-engine   Refresh ONLY engine files (verify-tier.sh, agent-guardrail.py,
+                     guardrails.json, pre-push), preserving all project docs & configs
   --force            Overwrite existing files (default: keep existing files)
   -h, --help         Show this help
 EOF
@@ -33,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     --stack) STACK="${2:-}"; shift 2 ;;
     --name) PROJECT_NAME="${2:-}"; shift 2 ;;
     --install-hooks) INSTALL_HOOKS=1; shift ;;
+    --upgrade-engine) UPGRADE_ENGINE=1; shift ;;
     --force) FORCE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -53,6 +64,32 @@ if [[ -z "${TARGET_DIR}" ]]; then
   echo "Error: <target-dir> is required." >&2
   usage >&2
   exit 2
+fi
+
+if [[ "${UPGRADE_ENGINE}" == "1" ]]; then
+  if [[ ! -d "${TARGET_DIR}" ]]; then
+    echo "Error: target directory does not exist: ${TARGET_DIR}" >&2
+    exit 1
+  fi
+  TARGET_ABS="$(cd "${TARGET_DIR}" && pwd)"
+  echo "Upgrading blueprint engine files in ${TARGET_ABS} (project docs & configs untouched)"
+  for rel in "${ENGINE_FILES[@]}"; do
+    src="${COMMON_DIR}/${rel}"
+    dst="${TARGET_ABS}/${rel}"
+    mkdir -p "$(dirname "${dst}")"
+    cp "${src}" "${dst}"
+    if [[ -x "${src}" ]]; then
+      chmod +x "${dst}"
+    fi
+    echo "  update ${rel}"
+  done
+  chmod +x "${TARGET_ABS}/scripts/verify-tier.sh" "${TARGET_ABS}/scripts/agent-guardrail.py" "${TARGET_ABS}/.githooks/pre-push"
+  if [[ "${INSTALL_HOOKS}" == "1" ]] && git -C "${TARGET_ABS}" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "${TARGET_ABS}" config core.hooksPath .githooks
+    echo "  hook   configured git core.hooksPath = .githooks"
+  fi
+  echo "Done."
+  exit 0
 fi
 
 STACK_DIR="${STACKS_DIR}/${STACK}"
@@ -98,6 +135,9 @@ done < <(find "${COMMON_DIR}" -type f -print0 | sort -z)
 
 copy_template "${STACK_DIR}/tiers.conf" "scripts/tiers.conf"
 copy_template "${STACK_DIR}/mcp.json" ".vscode/mcp.json"
+if [[ -f "${STACK_DIR}/tasks.json" ]]; then
+  copy_template "${STACK_DIR}/tasks.json" ".vscode/tasks.json"
+fi
 
 chmod +x "${TARGET_ABS}/scripts/verify-tier.sh" "${TARGET_ABS}/scripts/agent-guardrail.py" "${TARGET_ABS}/.githooks/pre-push"
 
