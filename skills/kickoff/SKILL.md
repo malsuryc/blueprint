@@ -6,6 +6,7 @@ description: "Gear 0 greenfield inception workflow for complex new projects or m
 # Kickoff (Gear 0 — Greenfield Inception)
 
 Use **once** at the start of a complex new project or major greenfield subsystem (e.g. `"run 'kickoff' and read rough.md"`).
+If the idea is still raw (no `rough.md` and no committed direction yet), run the `shape` skill first to reality-check, grill the core idea, and either kill it or distill `rough.md` before starting Kickoff.
 Do **not** use for routine features, bug fixes, or single-slice changes — those belong in Gear 1 / Gear 2 (`AGENTS.md`).
 
 Kickoff is **separate from `init-agentic`** and works in either order:

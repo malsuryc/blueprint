@@ -6,6 +6,8 @@ Reusable starter kit and mechanical guardrail layer for fast, agentic-led develo
 
 Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`) for routine work. Keep persistent invariants in three small files (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`) and shift gears by risk:
 
+- **Pre-Kickoff — Idea Shaping (optional, for raw ideas before committing):**
+  Via the `shape` skill: reality-checks existing tools/constraints, grills the underlying motivation in conversation, and ends in either a clean **Kill / Reuse** or a concise `rough.md` ready for `kickoff`.
 - **Gear 0 — Greenfield Kickoff (optional, one-time for complex new projects/subsystems):**
   Separate from `init-agentic`, via the `kickoff` skill (e.g. prompt `"run 'kickoff' and read rough.md"`):
   `Brief (rough.md)` -> `Interrogated Spec` -> `Interactive HTML Prototype (prototype/preview.html, UI projects)` -> `Distill into CONTEXT.md + DIRECTION.md + ephemeral SLICES.md` -> hand off to Gear 1/2 piece by piece (never one-shot from a spec).
@@ -16,7 +18,7 @@ Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`
 
 ## Global vs. Project-Local Edge Tools
 
-- **Global (`~/.agents/skills/`)**: keep minimal (5 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `kickoff`).
+- **Global (`~/.agents/skills/`)**: keep minimal (6 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `shape`, `kickoff`).
 - **Global MCPs (`~/.config/Code/User/mcp.json`, `~/.copilot/mcp-config.json`)**: keep empty. VS Code's built-in browser handles Playwright/screenshots natively.
 - **Project-local (`.vscode/mcp.json`, `.agents/skills/verify-*/SKILL.md`)**: scope domain MCPs (MATLAB, Dart, Supabase, Linear, Figma) and verification skills strictly to the repos that need them.
 
@@ -35,11 +37,12 @@ Options:
 - `--upgrade-engine` — update **only** the 4 engine files (`scripts/verify-tier.sh`, `scripts/agent-guardrail.py`, `.github/hooks/guardrails.json`, `.githooks/pre-push`) in an existing repo without touching project docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`, `tiers.conf`, `.vscode/*`).
 - `--force` — overwrite existing template files (by default existing files are preserved).
 
-Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `kickoff` skill anywhere:
+Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `shape` / `kickoff` skills anywhere:
 
 ```bash
 ln -sfn /home/yhc/Projects/blueprint/bin/init-agentic ~/.local/bin/init-agentic
 ln -sfn /home/yhc/Projects/blueprint/bin/audit-agentic ~/.local/bin/audit-agentic
+ln -sfn /home/yhc/Projects/blueprint/skills/shape ~/.agents/skills/shape
 ln -sfn /home/yhc/Projects/blueprint/skills/kickoff ~/.agents/skills/kickoff
 ```
 
