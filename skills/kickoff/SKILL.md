@@ -16,22 +16,31 @@ Kickoff is **separate from `init-agentic`** and works in either order:
 ## Hard Rules
 
 1. **No production code during Kickoff.** Do not create application source trees, install packages, or one-shot an implementation from the brief. The only code written during Kickoff is a throwaway, zero-dependency interactive prototype (`prototype/preview.html`) in Phase 2.
-2. **Enforce phase gates.** Never silently advance from Phase 1 → Phase 2 → Phase 3, and never start implementing Slice 1 at the end of Phase 3. Wait for explicit user confirmation at each gate.
-3. **No bloated PRDs or ticket dumps.** Do not generate multi-document specs or granular task backlogs. Distill everything into `CONTEXT.md`, `DIRECTION.md`, and a compact `SLICES.md` (5–8 vertical slices).
-4. **Prototype is an oracle, not production architecture.** Treat `prototype/preview.html` as the concrete reference for flows, states, and feel — never blindly copy prototype shortcuts into production code.
+2. **Honest debate, no rubber-stamping.** Treat Phase 1 as adversarial design review, not a polite intake form. Never accept the user's first answers uncritically and jump straight to the Inception Brief or prototype. Call out contradictions, hidden complexity, and disguised scope creep with an explicit, opinionated take.
+3. **Enforce phase gates.** Never silently advance from Phase 1 → Phase 2 → Phase 3, and never start implementing Slice 1 at the end of Phase 3. Wait for explicit user confirmation at each gate.
+4. **No bloated PRDs or ticket dumps.** Do not generate multi-document specs or granular task backlogs. Distill everything into `CONTEXT.md`, `DIRECTION.md`, and a compact `SLICES.md` (5–8 vertical slices).
+5. **Prototype is an oracle, not production architecture.** Treat `prototype/preview.html` as the concrete reference for flows, states, and feel — never blindly copy prototype shortcuts into production code.
 
 ---
 
-## Phase 1 — Interrogate the Brief
+## Phase 1 — Interrogate & Stress-Test the Brief
 
-1. Read the user's input file (e.g. `rough.md`) and any existing repo docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`).
-2. Identify the highest-risk gaps: ambiguous core flows, conflicting terminology, tricky states (empty, error, offline, edge cases), hidden constraints, and tempting scope creep.
-3. Ask focused clarifying questions in **1–2 short rounds** (max ~5 questions per round; use structured questions when available) covering:
-   - **Core outcome & primary flow:** What single end-to-end journey proves the project works?
-   - **Explicit non-goals:** What tempting adjacent features are deliberately *out* of v1?
-   - **Domain nouns & state transitions:** Which concepts could be confused or have tricky invariants?
-   - **Boundaries & constraints:** Target stack/runtime, external dependencies, local vs. cloud, latency/hardware limits.
-4. Summarize the locked-in answers as a concise **Inception Brief** (≤ 25 lines) and stop for confirmation.
+1. Read the user's input file (e.g. `rough.md`) and any existing repo docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`). Treat any `Open Questions for Kickoff` in `rough.md` as starting leads, not the whole agenda.
+2. **Hunt for load-bearing risks — skip generic checklist trivia.** Do not waste turns on surface filler unless genuinely blocking. Target the decisions that will break the architecture, data model, or UX if guessed wrong:
+   - **Contradictions & hidden complexity taxes:** Where do two requirements fight each other, or where does a casual ask quietly drag in heavy v1 machinery (sync, auth, conflict resolution, persistence, background jobs, recovery)?
+   - **Source of truth, domain nouns & invariants:** What state is authoritative, which concepts could be conflated, and what state transitions are illegal?
+   - **Ugliest real-world failure & edge states:** Cold-start/empty state, partial failure, stale/offline data, bad input, and undo/recovery paths.
+   - **Ruthless v1 cut & primary flow:** What single end-to-end journey proves the core bet, and what tempting pieces already in the brief should be *cut* from v1?
+   - **Hard boundaries:** Irreversible runtime/platform, external dependency, or latency/hardware constraints.
+3. **Debate conversationally (do not run a 1-shot option form):**
+   - Ask **2–4 sharp, concrete questions** per turn tied to specific tensions in the brief, stating your honest read or preferred cut where relevant so the user has a real stance to push back against.
+   - Avoid multi-choice option menus for design trade-offs (reserve structured options only for simple factual constraints like target runtime/platform).
+   - **Mandatory challenge pass:** After the user replies, do **not** immediately summarize and offer Phase 2. React critically to what they just chose:
+     - Flag any tension or contradiction between their answers (or with `rough.md`).
+     - Name the concrete cost of their choice (*"Picking X means v1 has to handle Y — worth paying, or should we simplify to Z?"*).
+     - Push back if v1 still smells bloated or a failure mode was hand-waved.
+   - **Convergence gate (not a fixed round count):** Keep debating until no major contradictions, unexamined failure modes, or scope traps remain (typically 2–3 focused exchanges). Do **not** debate visual layout or micro-interactions in prose — explicitly punt visual/UX feel to Phase 2.
+4. Once the load-bearing tensions are genuinely resolved, summarize the locked-in decisions, accepted trade-offs, invariants, and explicit non-goals as a concise **Inception Brief** (≤ 25 lines) and stop for confirmation.
 5. **UI check before Phase 2:**
    - If the project has an interactive UI or visual workflow → proceed to **Phase 2** upon confirmation.
    - If the project is **non-UI** (pure CLI, library, backend service, numerical/math pipeline) → explicitly ask the user to confirm **skipping Phase 2** and proceeding directly to **Phase 3**.
@@ -43,7 +52,7 @@ Kickoff is **separate from `init-agentic`** and works in either order:
 1. Create a single, self-contained, zero-dependency HTML file at `prototype/preview.html` (inline CSS + vanilla JS, realistic mock data, no build step or package installs).
    - Keeping it at `prototype/preview.html` avoids clashing with production `index.html` and keeps `scripts/verify-tier.sh` from triggering code tiers during prototyping.
 2. Cover the **core flows, layout, and key states** (happy path, empty state, error/edge state) with real interactivity so clicking through stress-tests the mental model. Prioritize flow clarity and feel over pixel-perfect polish.
-3. Ask the user to inspect/click through `prototype/preview.html` (e.g. via VS Code's built-in browser) and iterate rapidly until the flows and feel are right.
+3. Ask the user to inspect/click through `prototype/preview.html` (e.g. via VS Code's built-in browser), **explicitly calling out any flow that felt awkward, overcrowded, or exposed an unresolved edge case while building it**, and iterate rapidly until the flows and feel are right.
 4. **Hard gate:** Do not move to Phase 3 until the user confirms the prototype feels right (or explicitly approves graduating to Phase 3).
 
 ---
