@@ -1,11 +1,11 @@
 # Agent Guidelines — {{PROJECT_NAME}}
 
-Read [CONTEXT.md](CONTEXT.md) for ubiquitous domain terminology and [DIRECTION.md](DIRECTION.md) for architectural boundaries and non-goals.
+Read [CONTEXT.md](CONTEXT.md) for domain terms, [DIRECTION.md](DIRECTION.md) for boundaries/non-goals, and `NEXT.md` (if present) for the active horizon.
 
 ## Workflow (2-Gear Model)
 
-- **Gear 0 — Greenfield Kickoff (complex new projects/subsystems only):** for raw ideas without a brief, run `shape` first to kill it or distill `rough.md`; then run `kickoff` (interrogated brief -> interactive prototype for UI -> distilled `CONTEXT.md`, `DIRECTION.md`, and ephemeral `SLICES.md`); never one-shot from a spec.
-- **Gear 1 — Fast Slice (default):** for single-slice features, fixes, or prototypes, implement directly and run `./scripts/verify-tier.sh`.
+- **Gear 0 — Greenfield Kickoff (complex new projects/subsystems only):** run `shape` first for raw ideas (`rough.md`), then `kickoff` (`CONTEXT.md`, `DIRECTION.md`, `SLICES.md`); never one-shot from a spec.
+- **Gear 1 — Fast Slice (default):** single-slice features/fixes → implement → `./scripts/verify-tier.sh`.
 - **Gear 2 — Hardened Slice (multi-file, stateful, ABI/schema, or parallel worktrees):**
   1. State a **4-line Task Contract** before editing:
      - **Outcome** — concrete capability or behavior that now works end-to-end.
@@ -13,6 +13,7 @@ Read [CONTEXT.md](CONTEXT.md) for ubiquitous domain terminology and [DIRECTION.m
      - **Non-goals** — adjacent ideas explicitly kept out of scope.
      - **Stop condition** — exact verification tier + review/preview check where work stops.
   2. Run a fresh-context, **blocker-only** `code-review` (max 1 re-review pass) after verification passes.
+- **Session Hygiene:** keep one mission per session (Triage/Research ≠ Slice implementation). Close slices with verification → commit → `handoff` (rolling ≤ 40-line `NEXT.md`).
 
 ## Design Discipline
 

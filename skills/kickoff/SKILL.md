@@ -63,8 +63,8 @@ Distill every stabilized decision into the repository's durable files:
 
 1. **`CONTEXT.md`** — Ubiquitous domain vocabulary only (canonical terms, invariants, and what each concept is *not* confused with). Keep implementation details out; follow `domain-modeling` conventions.
 2. **`DIRECTION.md`** — Goal (2–3 sentences), System Boundaries, Evidence & Honesty Policy (known constraints/failure modes), and **Explicit Non-Goals** locked in during Phase 1–2.
-3. **`SLICES.md`** *(ephemeral greenfield roadmap — delete once initial build lands)* — Break the build into **5–8 thin vertical slices** so implementation happens piece by piece and never one-shots from a spec. Include:
-   - Header note: *"Ephemeral greenfield slice plan. Execute one slice at a time (Gear 1 / Gear 2 or VS Code Agents Worktree). Delete once initial build lands."*
+3. **`SLICES.md`** *(ephemeral greenfield roadmap — replace with rolling `NEXT.md` via `handoff` once initial build lands)* — Break the build into **5–8 thin vertical slices** so implementation happens piece by piece and never one-shots from a spec. Include:
+   - Header note: *"Ephemeral greenfield slice plan. Execute one slice per session (Gear 1 / Gear 2 or VS Code Agents Worktree), closing each with `handoff`. Replace with rolling `NEXT.md` once the initial build lands."*
    - For each slice:
      - **Slice N — Name** (one concrete end-to-end vertical capability; Slice 1 is always the walking skeleton + Tier 1 verification gate).
      - **Prototype ref:** Specific screen/flow/state in `prototype/preview.html` (or `N/A` if Phase 2 was skipped).
@@ -76,7 +76,7 @@ Distill every stabilized decision into the repository's durable files:
 
 - Report the files created/updated.
 - If `AGENTS.md` / `scripts/verify-tier.sh` are not present yet, remind the user they can run `init-agentic . --stack <stack>` (which will preserve `CONTEXT.md` and `DIRECTION.md`).
-- Present **Slice 1** ready for execution — then **stop**. Do not begin coding Slice 1 in the same turn unless the user explicitly asks.
+- Present **Slice 1** ready for execution in a fresh session (ending with `handoff`) — then **stop**. Do not begin coding Slice 1 in the same turn unless the user explicitly asks.
 
 ---
 

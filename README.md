@@ -12,13 +12,15 @@ Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`
   Separate from `init-agentic`, via the `kickoff` skill (e.g. prompt `"run 'kickoff' and read rough.md"`):
   `Brief (rough.md)` -> `Interrogated Spec` -> `Interactive HTML Prototype (prototype/preview.html, UI projects)` -> `Distill into CONTEXT.md + DIRECTION.md + ephemeral SLICES.md` -> hand off to Gear 1/2 piece by piece (never one-shot from a spec).
 - **Gear 1 — Fast Slice (default, ~80% of work):**
-  `Prompt` -> *(4-line Task Contract if multi-file)* -> `Vertical Slice` -> `./scripts/verify-tier.sh` -> `Done`.
+  `Prompt` -> *(4-line Task Contract if multi-file)* -> `Vertical Slice` -> `./scripts/verify-tier.sh` -> `commit` -> `handoff` (`NEXT.md`).
 - **Gear 2 — Hardened Slice (~20% — cross-cutting, stateful/schema/ABI, or parallel worktrees):**
-  Gear 1 + fresh-context blocker-only `code-review` (max 1 re-review pass) before committing.
+  Gear 1 + fresh-context blocker-only `code-review` (max 1 re-review pass) before committing and running `handoff`.
+- **Session Handoff (`handoff` skill + rolling `NEXT.md`):**
+  Keep one mission per session (Triage/Research ≠ Slice coding). Close any session with `handoff` to check git hygiene, refresh a strictly capped **≤ 40-line `NEXT.md`** baton (Current State, Up Next, Discovered Landmines), and print a 1-line starter prompt for the next fresh session.
 
 ## Global vs. Project-Local Edge Tools
 
-- **Global (`~/.agents/skills/`)**: keep minimal (6 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `shape`, `kickoff`).
+- **Global (`~/.agents/skills/`)**: keep minimal (7 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `shape`, `kickoff`, `handoff`).
 - **Global MCPs (`~/.config/Code/User/mcp.json`, `~/.copilot/mcp-config.json`)**: keep empty. VS Code's built-in browser handles Playwright/screenshots natively.
 - **Project-local (`.vscode/mcp.json`, `.agents/skills/verify-*/SKILL.md`)**: scope domain MCPs (MATLAB, Dart, Supabase, Linear, Figma) and verification skills strictly to the repos that need them.
 
@@ -37,13 +39,14 @@ Options:
 - `--upgrade-engine` — update **only** the 4 engine files (`scripts/verify-tier.sh`, `scripts/agent-guardrail.py`, `.github/hooks/guardrails.json`, `.githooks/pre-push`) in an existing repo without touching project docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`, `tiers.conf`, `.vscode/*`).
 - `--force` — overwrite existing template files (by default existing files are preserved).
 
-Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `shape` / `kickoff` skills anywhere:
+Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `shape` / `kickoff` / `handoff` skills anywhere:
 
 ```bash
 ln -sfn /home/yhc/Projects/blueprint/bin/init-agentic ~/.local/bin/init-agentic
 ln -sfn /home/yhc/Projects/blueprint/bin/audit-agentic ~/.local/bin/audit-agentic
 ln -sfn /home/yhc/Projects/blueprint/skills/shape ~/.agents/skills/shape
 ln -sfn /home/yhc/Projects/blueprint/skills/kickoff ~/.agents/skills/kickoff
+ln -sfn /home/yhc/Projects/blueprint/skills/handoff ~/.agents/skills/handoff
 ```
 
 ## Maintenance & Hygiene

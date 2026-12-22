@@ -103,7 +103,7 @@ def main() -> int:
         print(f"  {path_str}: {status}")
     print("")
 
-    print(f"## 2. Global Skills (~/.agents/skills: {len(global_skills)} installed, target <= 6)")
+    print(f"## 2. Global Skills (~/.agents/skills: {len(global_skills)} installed, target <= 7)")
     for s in global_skills:
         print(f"  {s:28s} {skills.get(s, 0):4d} call(s)")
     if unused_global:
