@@ -6,21 +6,23 @@ Reusable starter kit and mechanical guardrail layer for fast, agentic-led develo
 
 Avoid heavyweight multi-document waterfall ceremonies (`grill -> PRD -> tickets`) for routine work. Keep persistent invariants in three small files (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`) and shift gears by risk:
 
-- **Pre-Kickoff — Idea Shaping (optional, for raw ideas before committing):**
+- **Pre-Kickoff — Idea Shaping (optional, for raw greenfield ideas before committing):**
   Via the `shape` skill: reality-checks existing tools/constraints, grills the underlying motivation in conversation, and ends in either a clean **Kill / Reuse** or a concise `rough.md` ready for `kickoff`.
 - **Gear 0 — Greenfield Kickoff (optional, one-time for complex new projects/subsystems):**
   Separate from `init-agentic`, via the `kickoff` skill (e.g. prompt `"run 'kickoff' and read rough.md"`):
   `Brief (rough.md)` -> `Interrogated Spec` -> `Interactive HTML Prototype (prototype/preview.html, UI projects)` -> `Distill into CONTEXT.md + DIRECTION.md + ephemeral SLICES.md` -> hand off to Gear 1/2 piece by piece (never one-shot from a spec).
+- **Brownfield Feature / Wave Scoping (`adhoc` skill):**
+  For post-v1 features or multi-slice waves in an existing repo: grounds ideas in `DIRECTION.md`, `CONTEXT.md`, and current code/runtime reality, grills scope & cuts conversationally, and either **Kills / Parks** the idea or locks a static `Active Milestone` (Goal, `Done when` stop point, Out of scope, and approved `Up Next` slices) into `NEXT.md`.
 - **Gear 1 — Fast Slice (default, ~80% of work):**
-  `Prompt` -> *(4-line Task Contract if multi-file)* -> `Vertical Slice` -> `./scripts/verify-tier.sh` -> `commit` -> `handoff` (`NEXT.md`).
+  `Prompt` -> *(4-line Task Contract if multi-file)* -> `Vertical Slice` -> `./scripts/verify-tier.sh` -> `handoff` (single commit + `NEXT.md`).
 - **Gear 2 — Hardened Slice (~20% — cross-cutting, stateful/schema/ABI, or parallel worktrees):**
-  Gear 1 + fresh-context blocker-only `code-review` (max 1 re-review pass) before committing and running `handoff`.
+  Gear 1 + fresh-context blocker-only `code-review` (max 1 re-review pass) before running `handoff`.
 - **Session Handoff (`handoff` skill + rolling `NEXT.md`):**
-  Keep one mission per session (Triage/Research ≠ Slice coding). Close any session with `handoff` to check git hygiene, refresh a strictly capped **≤ 40-line `NEXT.md`** baton (Current State, Up Next, Discovered Landmines), and print a 1-line starter prompt for the next fresh session.
+  Keep one mission per session (Shaping/Triage ≠ Slice coding). Close any slice with `handoff` to check git hygiene, preserve the locked `Active Milestone` in a strictly capped **≤ 40-line `NEXT.md`** baton (never laundering unapproved suggestions into `Up Next`), and either emit a 1-line starter prompt for the next approved slice or **stop cleanly at Milestone Complete**.
 
 ## Global vs. Project-Local Edge Tools
 
-- **Global (`~/.agents/skills/`)**: keep minimal (7 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `shape`, `kickoff`, `handoff`).
+- **Global (`~/.agents/skills/`)**: keep minimal (8 core on-demand skills: `domain-modeling`, `tdd`, `code-review`, `hf-cli`, `shape`, `kickoff`, `adhoc`, `handoff`).
 - **Global MCPs (`~/.config/Code/User/mcp.json`, `~/.copilot/mcp-config.json`)**: keep empty. VS Code's built-in browser handles Playwright/screenshots natively.
 - **Project-local (`.vscode/mcp.json`, `.agents/skills/verify-*/SKILL.md`)**: scope domain MCPs (MATLAB, Dart, Supabase, Linear, Figma) and verification skills strictly to the repos that need them.
 
@@ -39,13 +41,14 @@ Options:
 - `--upgrade-engine` — update **only** the 4 engine files (`scripts/verify-tier.sh`, `scripts/agent-guardrail.py`, `.github/hooks/guardrails.json`, `.githooks/pre-push`) in an existing repo without touching project docs (`AGENTS.md`, `CONTEXT.md`, `DIRECTION.md`, `tiers.conf`, `.vscode/*`).
 - `--force` — overwrite existing template files (by default existing files are preserved).
 
-Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `shape` / `kickoff` / `handoff` skills anywhere:
+Optional PATH and global skill symlinks so you can run `init-agentic`, `audit-agentic`, and the `shape` / `kickoff` / `adhoc` / `handoff` skills anywhere:
 
 ```bash
 ln -sfn /home/yhc/Projects/blueprint/bin/init-agentic ~/.local/bin/init-agentic
 ln -sfn /home/yhc/Projects/blueprint/bin/audit-agentic ~/.local/bin/audit-agentic
 ln -sfn /home/yhc/Projects/blueprint/skills/shape ~/.agents/skills/shape
 ln -sfn /home/yhc/Projects/blueprint/skills/kickoff ~/.agents/skills/kickoff
+ln -sfn /home/yhc/Projects/blueprint/skills/adhoc ~/.agents/skills/adhoc
 ln -sfn /home/yhc/Projects/blueprint/skills/handoff ~/.agents/skills/handoff
 ```
 

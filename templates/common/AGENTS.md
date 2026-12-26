@@ -5,6 +5,7 @@ Read [CONTEXT.md](CONTEXT.md) for domain terms, [DIRECTION.md](DIRECTION.md) for
 ## Workflow (2-Gear Model)
 
 - **Gear 0 — Greenfield Kickoff (complex new projects/subsystems only):** run `shape` first for raw ideas (`rough.md`), then `kickoff` (`CONTEXT.md`, `DIRECTION.md`, `SLICES.md`); never one-shot from a spec.
+- **Brownfield Scoping (`adhoc`):** before a new post-v1 feature or multi-slice wave, run `adhoc` to grill scope against [DIRECTION.md](DIRECTION.md) and lock a static `Active Milestone` + stop point in `NEXT.md`.
 - **Gear 1 — Fast Slice (default):** single-slice features/fixes → implement → `./scripts/verify-tier.sh`.
 - **Gear 2 — Hardened Slice (multi-file, stateful, ABI/schema, or parallel worktrees):**
   1. State a **4-line Task Contract** before editing:
@@ -13,7 +14,7 @@ Read [CONTEXT.md](CONTEXT.md) for domain terms, [DIRECTION.md](DIRECTION.md) for
      - **Non-goals** — adjacent ideas explicitly kept out of scope.
      - **Stop condition** — exact verification tier + review/preview check where work stops.
   2. Run a fresh-context, **blocker-only** `code-review` (max 1 re-review pass) after verification passes.
-- **Session Hygiene:** keep one mission per session (Triage/Research ≠ Slice implementation). Close slices with verification → commit → `handoff` (rolling ≤ 40-line `NEXT.md`).
+- **Session Hygiene:** keep one mission per session (Shaping/Triage ≠ Slice coding). Close slices with verification → `handoff` (single commit + rolling ≤ 40-line `NEXT.md`; stops at milestone completion).
 
 ## Design Discipline
 
